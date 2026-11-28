@@ -16,7 +16,9 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/exhibition_routes.py  跨模块引擎（含泊位余位/入场/改签）
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/berth.py    卸货泊位容量判定、入场核销与改签回执
 │   ├── app/services/base.py     共享服务骨架
 │   └── app/store.py          内存数据仓库与示例数据
 ├── .gitignore
@@ -76,6 +78,26 @@ npm run dev
   `frontend/src/domain/<模块>.ts`，用于承载真实业务差异并维持36题位容量。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 卸货泊位调度
+
+展品运输与卸货不再只按「预计到达 vs 布展起始」判冲突，而是按场馆实际泊位资源
+做容量判定（`app/services/berth.py`）：
+
+- 泊位容量取各场馆自身的「泊位上限」，场馆之间分别计算、互不挤占；
+- 到场入场与改签都必须在目标场馆时段的泊位上限内办理，回执关联实际占用泊位；
+- 改签后同一车辆只保留一个可用时段，旧预约标记为「已改签」；
+- 已核销车辆不能重新入队或再次改签。
+
+接口（前缀 `/api/exhibition`）：
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /berths/remaining` | 各场馆分时段余位；带 `venue_id`、`slot` 查单场馆单时段 |
+| `GET /berths/conflicts` | 同馆同时段车次超过泊位上限的冲突 |
+| `GET /berths/vehicle/{transport_id}` | 车辆预约/改签/核销轨迹与当前唯一可用时段 |
+| `POST /berths/{transport_id}/checkin` | 到场入场，body `{venue_id, slot}`，成功返回绑定泊位的核销回执 |
+| `POST /berths/{transport_id}/rebook` | 改签回执，满位或已核销时拒绝 |
 
 领域：应用开发
 子方向：web前端/全栈开发

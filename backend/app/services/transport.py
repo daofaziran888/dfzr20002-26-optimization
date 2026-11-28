@@ -35,6 +35,7 @@ class TransportService(BaseModuleService):
             entry = store.find(self.MODULE, entry_id)
             if entry is None:
                 return False, "运输单不存在"
+            # 时间冲突（预计到达晚于布展起始）与泊位容量冲突都会拦截确认
             conflicts = [c for c in exhibition.detect_schedule_conflicts()
                         if str(c.get("transport_id")) == str(entry_id)]
             if conflicts:

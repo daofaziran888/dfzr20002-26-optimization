@@ -10,6 +10,9 @@ from typing import Any
 
 from app.seed import SEED_ROWS
 
+# 引擎内部表：不作为 18 个业务模块出现在运营概览/资源路由中
+INTERNAL_TABLES = {"berth_booking"}
+
 
 class EventLog:
     """记录所有跨模块有意义的业务事件，用于执行历史重建。"""
@@ -134,6 +137,8 @@ class MemoryStore:
     def overview(self) -> dict[str, object]:
         modules: list[dict[str, object]] = []
         for name in self.module_names():
+            if name in INTERNAL_TABLES:
+                continue
             rows_list = self.rows(name)
             modules.append({
                 "name": name,

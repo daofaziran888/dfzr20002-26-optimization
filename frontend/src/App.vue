@@ -6,6 +6,8 @@
         <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item">
           {{ item.label }}
         </RouterLink>
+        <RouterLink to="/dashboard" class="nav-item nav-extra">配额与冲突看板</RouterLink>
+        <RouterLink to="/berths" class="nav-item nav-extra">卸货泊位调度</RouterLink>
       </nav>
     </aside>
     <main class="app-main">

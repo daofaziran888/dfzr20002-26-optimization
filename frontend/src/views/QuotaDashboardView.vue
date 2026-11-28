@@ -92,11 +92,29 @@
           :key="idx"
           class="quota-item quota-warn"
         >
-          <strong>{{ conflict.exhibit }}</strong>
+          <strong>{{ conflict.exhibit ?? `场馆${conflict.venue_id}` }}</strong>
           <span>{{ conflict.conflict }}</span>
         </article>
       </div>
       <p v-else class="empty-state">暂无排期冲突</p>
+    </section>
+
+    <!-- 卸货泊位余位（按场馆分别计算） -->
+    <section class="dashboard-card">
+      <h4>卸货泊位余位</h4>
+      <div v-if="summary?.berth_remaining?.length">
+        <article v-for="venue in summary.berth_remaining" :key="venue.venue_id" class="quota-item quota-ok">
+          <strong>{{ venue.venue }}</strong>
+          <span v-for="row in venue.slots" :key="row.slot">
+            {{ row.slot }}：余位
+            <span :class="row.remaining > 0 ? 'text-success' : 'text-danger'">
+              {{ row.remaining }}/{{ row.capacity }}
+            </span>
+            （已占 {{ row.used }}，泊位 {{ row.occupied_berths.join('、') || '—' }}）
+          </span>
+        </article>
+      </div>
+      <p v-else class="empty-state">暂无泊位数据</p>
     </section>
   </section>
 </template>

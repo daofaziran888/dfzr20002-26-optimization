@@ -423,10 +423,24 @@ def propagate_change_order(change_id: int) -> dict[str, Any]:
 # ---------- 展品运输排期冲突检测 ----------
 
 def detect_schedule_conflicts() -> list[dict[str, Any]]:
-    """检测展品运输预计到达晚于布展起始时的排期冲突。"""
+    """检测展品运输与布展排期的冲突。
+
+    包含两类：
+    1. 时间冲突：运输预计到达晚于布展起始；
+    2. 泊位冲突：同一场馆同一时段到场/预约车次超过该场馆泊位上限，
+       容量标准按场馆实际泊位资源分别计算。
+    """
+    from app.services import berth
+
+    conflicts: list[dict[str, Any]] = []
+
+    # 1) 预计到达 vs 布展起始的时间冲突（统一按日期粒度比较，
+    #    避免「2026-09-15 09:00」与「2026-09-10」直接做字符串比较产生误报）
     transports = store.rows("transport")
     schedules = store.rows("schedule")
-    conflicts: list[dict[str, Any]] = []
+
+    def _date_part(value: str) -> str:
+        return str(value).strip().split(" ")[0]
 
     for transport in transports:
         if transport.get("status") != "已确认":
@@ -436,8 +450,9 @@ def detect_schedule_conflicts() -> list[dict[str, Any]]:
             if schedule.get("status") != "已确认":
                 continue
             setup_start = str(schedule.get("布展起始", ""))
-            if arrival and setup_start and arrival > setup_start:
+            if arrival and setup_start and _date_part(arrival) > _date_part(setup_start):
                 conflicts.append({
+                    "type": "arrival_after_setup",
                     "transport_id": transport.get("id"),
                     "exhibit": transport.get("展品名称", ""),
                     "arrival": arrival,
@@ -447,6 +462,8 @@ def detect_schedule_conflicts() -> list[dict[str, Any]]:
                     "conflict": f"展品 {transport.get('展品名称', '')} 预计到达 {arrival} 晚于布展起始 {setup_start}",
                 })
 
+    # 2) 场馆泊位容量冲突（按场馆各自泊位上限分别判定）
+    conflicts.extend(berth.detect_berth_conflicts())
     return conflicts
 
 
@@ -712,11 +729,16 @@ def quota_summary() -> dict[str, Any]:
     schedule_conflicts = detect_schedule_conflicts()
     dag_cycle = detect_cycle(store.rows("construction"))
 
+    from app.services import berth
+    berth_conflicts = berth.detect_berth_conflicts()
+
     return {
         "area_quotas": quota_results,
         "power_quotas": booth_power_results,
         "schedule_conflicts": schedule_conflicts,
         "schedule_conflict_count": len(schedule_conflicts),
+        "berth_conflicts": berth_conflicts,
+        "berth_remaining": berth.venue_remaining_overview(),
         "dag_cycle": dag_cycle,
         "dag_ok": dag_cycle is None,
         "overall_ok": all(q.get("ok", True) for q in quota_results)

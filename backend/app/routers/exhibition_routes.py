@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
-from app.services import exhibition
+from app.services import berth, exhibition
 
 exhibition_router = APIRouter(prefix="/api/exhibition", tags=["跨模块引擎"])
 
@@ -92,9 +93,64 @@ def issue_change_order(change_id: int) -> dict:
 
 @exhibition_router.get("/conflicts")
 def schedule_conflicts() -> dict:
-    """运输排期冲突检测。"""
+    """运输排期冲突检测（含时间冲突与场馆泊位容量冲突）。"""
     conflicts = exhibition.detect_schedule_conflicts()
     return {"conflicts": conflicts, "count": len(conflicts)}
+
+
+# ---------- 卸货泊位：余位 / 入场 / 改签 ----------
+
+class BerthActionPayload(BaseModel):
+    venue_id: int
+    slot: str
+
+
+@exhibition_router.get("/berths/remaining")
+def berth_remaining(venue_id: int | None = None, slot: str | None = None) -> dict:
+    """泊位余位：按场馆实际泊位上限分别计算。
+
+    不传参数时返回所有场馆各时段余位；传 venue_id + slot 返回单场馆单时段。
+    """
+    if venue_id is not None and slot is not None:
+        result = berth.remaining_slots(venue_id, slot)
+        if not result.get("ok"):
+            raise HTTPException(status_code=404, detail=result["reason"])
+        return result
+    return {"venues": berth.venue_remaining_overview()}
+
+
+@exhibition_router.get("/berths/conflicts")
+def berth_conflicts() -> dict:
+    """泊位冲突：同馆同时段车次超过该场馆泊位上限。"""
+    conflicts = berth.detect_berth_conflicts()
+    return {"conflicts": conflicts, "count": len(conflicts)}
+
+
+@exhibition_router.get("/berths/vehicle/{transport_id}")
+def vehicle_berth_timeline(transport_id: int) -> dict:
+    """车辆预约/改签/核销轨迹，确认同一车辆只有一个可用时段。"""
+    result = berth.vehicle_timeline(transport_id)
+    if not result["ok"]:
+        raise HTTPException(status_code=404, detail=result["reason"])
+    return result
+
+
+@exhibition_router.post("/berths/{transport_id}/checkin")
+def vehicle_checkin(transport_id: int, payload: BerthActionPayload) -> dict:
+    """到场入场：泊位上限内分配实际泊位并办理入场回执（关联泊位）。"""
+    result = berth.check_in(transport_id, payload.venue_id, payload.slot.strip())
+    if not result["ok"]:
+        raise HTTPException(status_code=400, detail=result["reason"])
+    return result
+
+
+@exhibition_router.post("/berths/{transport_id}/rebook")
+def vehicle_rebook(transport_id: int, payload: BerthActionPayload) -> dict:
+    """改签回执：目标场馆时段有余位时重新分配泊位，旧预约同步作废。"""
+    result = berth.rebook(transport_id, payload.venue_id, payload.slot.strip())
+    if not result["ok"]:
+        raise HTTPException(status_code=400, detail=result["reason"])
+    return result
 
 
 @exhibition_router.get("/dag/validate")
